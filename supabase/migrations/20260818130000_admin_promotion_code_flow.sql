@@ -111,7 +111,15 @@ REVOKE ALL ON FUNCTION public.admin_request_role_change(uuid, text) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.admin_request_role_change(uuid, text) TO authenticated;
 
 
--- Replace confirm function: accepts a 6-digit code instead of a token
+-- Replace confirm function: accepts a 6-digit code instead of a token.
+--
+-- DROP first: the previous version took `_token text`, and CREATE OR REPLACE
+-- cannot rename an input parameter (SQLSTATE 42P13). Editing an applied
+-- migration is normally off-limits, but the project this ran against was
+-- deleted, so the file must work on a fresh database — and any environment
+-- that already has this migration recorded never re-runs it.
+DROP FUNCTION IF EXISTS public.admin_confirm_role_change(text);
+
 CREATE OR REPLACE FUNCTION public.admin_confirm_role_change(_code text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, net, extensions AS $$
 DECLARE

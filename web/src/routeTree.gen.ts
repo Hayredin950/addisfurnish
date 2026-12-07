@@ -21,6 +21,7 @@ import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SafetyRouteImport } from './routes/safety'
 import { Route as SellRouteImport } from './routes/sell'
+import { Route as ApiHealthRouteImport } from './routes/api.health'
 import { Route as ApiLatestApkRouteImport } from './routes/api.latest-apk'
 import { Route as ListingIdRouteImport } from './routes/listing.$id'
 import { Route as ShopSlugRouteImport } from './routes/shop.$slug'
@@ -85,6 +86,11 @@ const SellRoute = SellRouteImport.update({
   path: '/sell',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLatestApkRoute = ApiLatestApkRouteImport.update({
   id: '/api/latest-apk',
   path: '/api/latest-apk',
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/safety': typeof SafetyRoute
   '/sell': typeof SellRoute
+  '/api/health': typeof ApiHealthRoute
   '/api/latest-apk': typeof ApiLatestApkRoute
   '/listing/$id': typeof ListingIdRoute
   '/shop/$slug': typeof ShopSlugRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/safety': typeof SafetyRoute
   '/sell': typeof SellRoute
+  '/api/health': typeof ApiHealthRoute
   '/api/latest-apk': typeof ApiLatestApkRoute
   '/listing/$id': typeof ListingIdRoute
   '/shop/$slug': typeof ShopSlugRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/safety': typeof SafetyRoute
   '/sell': typeof SellRoute
+  '/api/health': typeof ApiHealthRoute
   '/api/latest-apk': typeof ApiLatestApkRoute
   '/listing/$id': typeof ListingIdRoute
   '/shop/$slug': typeof ShopSlugRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/safety'
     | '/sell'
+    | '/api/health'
     | '/api/latest-apk'
     | '/listing/$id'
     | '/shop/$slug'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/safety'
     | '/sell'
+    | '/api/health'
     | '/api/latest-apk'
     | '/listing/$id'
     | '/shop/$slug'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/safety'
     | '/sell'
+    | '/api/health'
     | '/api/latest-apk'
     | '/listing/$id'
     | '/shop/$slug'
@@ -220,6 +232,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   SafetyRoute: typeof SafetyRoute
   SellRoute: typeof SellRoute
+  ApiHealthRoute: typeof ApiHealthRoute
   ApiLatestApkRoute: typeof ApiLatestApkRoute
   ListingIdRoute: typeof ListingIdRoute
   ShopSlugRoute: typeof ShopSlugRoute
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SellRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/latest-apk': {
       id: '/api/latest-apk'
       path: '/api/latest-apk'
@@ -348,6 +368,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   SafetyRoute: SafetyRoute,
   SellRoute: SellRoute,
+  ApiHealthRoute: ApiHealthRoute,
   ApiLatestApkRoute: ApiLatestApkRoute,
   ListingIdRoute: ListingIdRoute,
   ShopSlugRoute: ShopSlugRoute,

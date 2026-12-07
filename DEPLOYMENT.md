@@ -15,13 +15,138 @@ for the public and testers. The repo is split into three parts:
 
 | Area | Status |
 |---|---|
-| Database | ✅ Live — project ref `ctgulhtaefzsdfemggty`; schema, RLS, buckets, demo data in place |
-| Edge functions | ⚠️ Exist (`send-push`, `telegram-bot`, `telegram-notify`) but **not deployed** |
-| Web app | ⚠️ Builds clean (Nitro); not deployed to your own domain yet |
-| Mobile app | ⚠️ Builds clean; **no EAS project yet** (no `projectId` → no production push tokens) |
+| Database | 🔴 **Gone** — project ref `ctgulhtaefzsdfemggty` no longer resolves (NXDOMAIN). See the incident section below. |
+| Edge functions | ⚠️ Deployed to the deleted project; must be redeployed after the database is restored |
+| Web app | ⚠️ Live at `addisfurnish.vercel.app` but every query fails — the build has the dead Supabase URL baked in |
+| Mobile app | ⚠️ Same dead backend; needs a new build after recovery |
 | GitHub | ✅ `github.com/Hayredin950/addisfurnish`; `.env` correctly untracked |
 | SMS OTP | ⚠️ Dev mode (code shown in console) — needs a real SMS provider |
-| Supabase CLI | ❌ Not installed on this machine yet |
+| Supabase CLI | ✅ Installed (`supabase --version` → 2.115.0) |
+
+---
+
+# Incident 2026-12-07 — production backend disappeared
+
+## What broke
+
+The Supabase project `ctgulhtaefzsdfemggty` stopped existing. Confirmed from
+public DNS, not from a guess:
+
+```bash
+$ dig +short ctgulhtaefzsdfemggty.supabase.co        # nothing
+$ curl -sv https://ctgulhtaefzsdfemggty.supabase.co  # Could not resolve host
+$ curl 'https://dns.google/resolve?name=ctgulhtaefzsdfemggty.supabase.co&type=A'
+  {"Status":3,...}                                    # 3 = NXDOMAIN
+```
+
+A control query for another Supabase project returns Cloudflare A records, so
+this was not a network or resolver problem on the machine doing the check. The
+project's hostname is gone from `supabase.co` DNS entirely.
+
+The web app was meanwhile happily serving HTTP 200 — the home page renders
+from static markup, so the outage was invisible to uptime checks that only look
+at status codes. That is why `web/src/routes/api.health.ts` now exists.
+
+Last activity on the project was the deploy of `ccb16e5` on 2026-08-31, ~98 days
+before the breakage. Free-plan Supabase projects are paused after **7 days with
+low database activity**; paused projects are restorable for 1 year with data
+intact, and a project the owner deletes is gone permanently. Both roads lead to
+the same dashboard step below.
+
+## Step 1 — check for a paused project (do this first, 1 minute)
+
+<https://supabase.com/dashboard/organizations> → organisation
+`rxkkfyrgzuwlxljenaiv` → look for the AddisFurnish project.
+
+* **It is listed as paused** → press **Resume project**. Data, users and
+  storage come back exactly as they were. Nothing else in this document is
+  needed; then run `deploy` again only to refresh the keep-alive cron.
+* **It is not listed at all** → the project was deleted. Data is unrecoverable
+  through the platform; skip to Step 2 and rebuild from migrations.
+
+Existing Supabase support can sometimes restore recently deleted projects —
+worth one message before rebuilding: <https://supabase.com/dashboard/support/new>.
+
+## Step 2 — rebuild on a fresh project
+
+The 40 migrations in `supabase/migrations/` are the source of truth and have
+been verified to apply cleanly to an empty database (see "Verified rebuild"
+below). Create a project at <https://supabase.com/dashboard/new>, then:
+
+```bash
+SUPABASE_ACCESS_TOKEN=sbp_xxx \
+PROJECT_REF=<new-ref> \
+DB_PASSWORD='<db password>' \
+VERCEL_TOKEN=vcp_xxx \
+./supabase/scripts/rebuild-project.sh
+```
+
+The script applies migrations, sets edge-function secrets, deploys every
+function, fixes auth redirect URLs, rewrites the ref/keys in `web/.env`,
+`web/.env.local`, `mobile/eas.json` and `supabase/config.toml`, and updates the
+Vercel env vars. Push to `main` afterwards so Vercel rebuilds with the new keys.
+
+Afterwards, re-add the keep-alive watchdog and backups (both below), then
+rebuild the mobile app — old APKs still contain the dead URL.
+
+## Why not switch to Neon
+
+Neon is Postgres only. This app uses Supabase for four things, and three of
+them are not Postgres:
+
+| Used for | Where it shows up |
+|---|---|
+| Postgres + RLS | 37 tables, 71 policies, 42 functions — portable |
+| GoTrue auth | `supabase.auth.*` in 8 places across web + mobile: signup, password reset, OAuth, OTP, session refresh |
+| Storage | `listing-images` and `verification-docs` buckets, signed URLs, upload/delete paths |
+| Deno edge functions | `send-mail`, `send-push`, `telegram-bot`, `telegram-notify`, `cloudinary-sign`, `cloudinary-delete` |
+
+Moving to Neon means rewriting authentication and storage, replacing RLS with
+application-level checks (a security regression if rushed), and rewriting all
+six edge functions — weeks of work, not a fix for a one-day outage. Neon's free
+tier also scales compute to zero, but it never deletes data, which is the one
+property worth having. The cheaper way to get that property here: keep Supabase
+and add the guardrails below.
+
+## The real fix — so it cannot happen silently again
+
+1. **Keep-alive (in place).** `web/vercel.json` schedules
+   `GET /api/health` daily. One authenticated database request a day is what
+   Supabase's own docs say keeps a free project out of the pause window. It is
+   deployed with the app, so it cannot be forgotten.
+2. **Watchdog (in place).** `.github/workflows/health-check.yml` probes the
+   same endpoint every 6 hours; a failed job emails the repo owner. This is the
+   alarm that was missing — the site "looked fine" for months.
+3. **Backups (needs one secret).** `.github/workflows/backup-db.yml` dumps the
+   database weekly to a 90-day artifact. Add repo secret `SUPABASE_DB_URL`
+   (Project Settings → Database → Session pooler URI) and trigger it once by
+   hand from the Actions tab to confirm it works.
+4. **Upgrade when the marketplace has real users.** Supabase Pro ($25/mo)
+   cannot be paused and includes daily backups + PITR. Free tier has neither.
+   Until then, items 1–3 are what stand between a pause and a dead product.
+5. **`/api/health` is the uptime target.** Point any external monitor at
+   `https://addisfurnish.vercel.app/api/health` and alert on `ok: false` or a
+   non-200 status. It reports `dns`, `auth`, `rest` and `storage` separately, so
+   the alert says which piece died.
+
+## Verified rebuild
+
+Applying every migration to an empty local stack (`supabase start`) was run to
+prove the rebuild path before trusting it:
+
+```
+public tables: 37     categories seeded: 160
+buckets: listing-images verification-docs
+public functions: 42  RLS policies: 71   triggers: 22
+```
+
+It did not pass on the first try. `20260818130000_admin_promotion_code_flow.sql`
+replaced `admin_confirm_role_change(_token text)` with a `_code` parameter, and
+Postgres refuses to rename an input parameter in `CREATE OR REPLACE FUNCTION`
+(SQLSTATE 42P13), so the chain died at migration 30 of 40. The file now drops
+the old signature first. Any environment that already recorded that migration
+never re-runs it, which is why the bug stayed hidden until a from-scratch
+rebuild was attempted.
 
 ---
 

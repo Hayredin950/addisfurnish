@@ -1,0 +1,32 @@
+name: Uptime check
+
+# Polls the production health endpoint. The job failing is the alert: GitHub
+# emails the repo owner on failed scheduled workflows, so the site going dark
+# is no longer something someone has to notice by luck.
+#
+# Note: GitHub disables scheduled workflows after 60 days without repo
+# activity. The Vercel cron in web/vercel.json is the keep-alive that runs
+# unconditionally; this one is the alarm.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: GET /api/health
+        run: |
+          response="$(curl -sS -m 25 -w '\n%{http_code}' https://addisfurnish.vercel.app/api/health || true)"
+          code="$(printf '%s' "${response}" | tail -n1)"
+          body="$(printf '%s' "${response}" | sed '$d')"
+          printf '%s\n' "${body}"
+          if [ "${code}" != "200" ]; then
+            echo "::error::/api/health returned ${code}. See the body above: dns=false means the Supabase project is gone or paused."
+            exit 1
+          fi

@@ -43,6 +43,7 @@ web/.env.*
 
 # Supabase CLI scratch
 supabase/.temp/
+supabase/.branches/
 
 # Deno lockfile from local edge-function typechecking
 deno.lock
