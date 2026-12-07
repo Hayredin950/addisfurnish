@@ -5,6 +5,15 @@ const BUCKET = "listing-images";
 const DOCS_BUCKET = "verification-docs";
 
 /**
+ * Supabase image transformations (`/storage/v1/render/image/...`) are a paid
+ * feature: a free-plan project answers 403 FeatureNotEnabled, which is what
+ * turned every listing photo into a broken <img> on 2026-12-07. The plain
+ * object URL always works, so transformations are opt-in — set
+ * VITE_SUPABASE_IMAGE_TRANSFORMS=true after moving the project to Pro.
+ */
+const TRANSFORMS_ENABLED = import.meta.env["VITE_SUPABASE_IMAGE_TRANSFORMS"] === "true";
+
+/**
  * Resolves a public-bucket image reference to a CDN URL, synchronously.
  *
  * `getPublicUrl` is pure string manipulation — no network, no auth — so this is
@@ -33,7 +42,7 @@ export function resolveImageUrl(
   const path = pathOrUrl.startsWith(`${bucket}/`)
     ? pathOrUrl.substring(bucket.length + 1)
     : pathOrUrl;
-  if (width && width > 0) {
+  if (width && width > 0 && TRANSFORMS_ENABLED) {
     return supabase.storage.from(bucket).getPublicUrl(path, {
       transform: { width, quality: 70, resize: "contain" },
     }).data.publicUrl;

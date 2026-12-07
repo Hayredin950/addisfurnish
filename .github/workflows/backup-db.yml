@@ -1,17 +1,20 @@
 name: Database backup
 
-# Dumps the Supabase database to a workflow artifact so the data exists
-# somewhere other than the database provider. Runs weekly; also runnable by
-# hand from the Actions tab ("Run workflow").
+# Two independent paths, so a backup exists even when nobody has set a database
+# password:
 #
-# Required repo secret:
-#   SUPABASE_DB_URL  — Session pooler URI, from Supabase dashboard →
-#                      Project Settings → Database → Connection string →
-#                      "Session pooler" (port 5432). It looks like
-#                      postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+#   1. pg_dump (preferred)  — needs secret SUPABASE_DB_URL
+#   2. REST export          — needs secrets SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+#
+# Whatever is available runs; the job fails only if neither produced a file.
+#
+# Secrets (repo → Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL              Session pooler URI (port 5432) — full schema+data dump
+#   SUPABASE_URL                 https://<ref>.supabase.co         — REST export
+#   SUPABASE_SERVICE_ROLE_KEY    service role key                  — REST export
 #
 # Note: GitHub disables scheduled workflows in repos with no activity for 60
-# days. If backups matter, keep the repo active or run this manually monthly.
+# days. Run this by hand from the Actions tab if that happens.
 
 on:
   schedule:
@@ -22,14 +25,13 @@ permissions:
   contents: read
 
 jobs:
-  dump:
+  backup:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      # ubuntu-24.04 ships PostgreSQL 16; Supabase runs 17. A newer server
-      # refuses a dump from an older pg_dump, so install a matching client.
       - name: Install PostgreSQL 17 client
+        if: ${{ secrets.SUPABASE_DB_URL != '' }}
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -39,23 +41,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client-17
 
-      - name: Dump database
+      - name: Dump database (pg_dump)
+        if: ${{ secrets.SUPABASE_DB_URL != '' }}
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          if [ -z "${SUPABASE_DB_URL}" ]; then
-            echo "::error::SUPABASE_DB_URL secret is not set — see the comment at the top of this workflow."
-            exit 1
-          fi
           mkdir -p backups
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
           pg_dump --no-owner --no-privileges --format=custom \
             --file "backups/addishome-${stamp}.dump" "${SUPABASE_DB_URL}"
           ls -lh backups
 
+      - name: Export data over REST
+        if: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          chmod +x supabase/scripts/export-data-rest.sh
+          ./supabase/scripts/export-data-rest.sh backups
+
       - uses: actions/upload-artifact@v4
         with:
           name: addishome-backup-${{ github.run_number }}
-          path: backups/*.dump
+          path: backups/*
           retention-days: 90
           if-no-files-found: error
