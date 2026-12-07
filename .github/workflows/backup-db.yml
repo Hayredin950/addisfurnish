@@ -15,6 +15,9 @@ name: Database backup
 #
 # Note: GitHub disables scheduled workflows in repos with no activity for 60
 # days. Run this by hand from the Actions tab if that happens.
+#
+# GitHub does not allow the `secrets` context inside a step `if:`, so presence
+# is resolved into job-level env flags first.
 
 on:
   schedule:
@@ -27,11 +30,14 @@ permissions:
 jobs:
   backup:
     runs-on: ubuntu-24.04
+    env:
+      HAS_DB_URL: ${{ secrets.SUPABASE_DB_URL != '' && 'yes' || 'no' }}
+      HAS_REST: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install PostgreSQL 17 client
-        if: ${{ secrets.SUPABASE_DB_URL != '' }}
+        if: env.HAS_DB_URL == 'yes'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -42,7 +48,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-client-17
 
       - name: Dump database (pg_dump)
-        if: ${{ secrets.SUPABASE_DB_URL != '' }}
+        if: env.HAS_DB_URL == 'yes'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
@@ -53,13 +59,19 @@ jobs:
           ls -lh backups
 
       - name: Export data over REST
-        if: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+        if: env.HAS_REST == 'yes'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           chmod +x supabase/scripts/export-data-rest.sh
           ./supabase/scripts/export-data-rest.sh backups
+
+      - name: Fail when nothing was backed up
+        if: env.HAS_DB_URL != 'yes' && env.HAS_REST != 'yes'
+        run: |
+          echo "::error::No backup secrets configured. Set SUPABASE_DB_URL (best), or SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY."
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
